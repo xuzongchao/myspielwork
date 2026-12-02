@@ -1,0 +1,113 @@
+CCEffect %{
+  techniques: 
+  - passes:  
+    - vert: simple-vs:vert,
+      frag: simple-fs:frag
+      properties:
+        c1: { value: 0.0 }
+        c2: { value: 0.0 }
+        tex: { value: white }
+        offset: { value: [ 0.5, 0.2] } 
+    - vert: simple-vs:vert,
+      frag: copy2rt:frag
+      properties:
+        uTexture: { value: white }
+      
+}%
+
+
+CCProgram simple-vs %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+  in vec3 a_position;
+  in vec2 a_texCoord;
+  in vec3 a_color;
+  out vec3 v_color; 
+  out vec2 uv0;
+
+  uniform ARG1 { 
+    vec2 offset;
+  };
+   
+  vec4 vert() {
+    vec4 pPosition = vec4(a_position, 1.0);
+    v_color = a_color; 
+    uv0 = a_texCoord;
+    uv0 = uv0 + offset;
+    return vec4(pPosition.x, pPosition.y, 0, 1);
+  } 
+}%
+
+CCProgram simple-vs2 %{
+  precision highp float;
+  #include <builtin/uniforms/cc-global>
+  #if USE_LOCAL
+    #include <builtin/uniforms/cc-local>
+  #endif
+  #if SAMPLE_FROM_RT
+    #include <common/common-define>
+  #endif
+  in vec3 a_position;
+  in vec2 a_texCoord;
+  in vec4 a_color;
+
+  out vec4 color;
+  out vec2 uv0;
+
+  vec4 vert () {
+    vec4 pos = vec4(a_position, 1);
+
+    #if USE_LOCAL
+      pos = cc_matWorld * pos;
+    #endif
+
+    #if USE_PIXEL_ALIGNMENT
+      pos = cc_matView * pos;
+      pos.xyz = floor(pos.xyz);
+      pos = cc_matProj * pos;
+    #else
+      pos = cc_matViewProj * pos;
+    #endif
+
+    uv0 = a_texCoord;
+    #if SAMPLE_FROM_RT
+      CC_HANDLE_RT_SAMPLE_FLIP(uv0);
+    #endif
+    //uv0 = uv0 * vec2(2,2);  
+    color = a_color;
+    vec4 myPos = vec4(pos.x, pos.y, 0, 1);
+    return myPos;
+  }
+}%
+
+
+CCProgram simple-fs %{ 
+  precision highp float;  
+  in vec2 uv0;
+  uniform sampler2D tex;
+  uniform ARG33 {
+    float c1; 
+    float c2;
+  };
+
+  vec4 frag() {
+    vec4 pFragColor = vec4(0.0, c1, c2, 1.0);
+    pFragColor = texture(tex, uv0) * pFragColor;
+    return pFragColor;
+  }
+}%
+
+// 显示着色器
+CCProgram copy2rt %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 uv0; 
+  uniform sampler2D uTexture;
+  
+  vec4 frag() {
+    vec2 uv = vec2(uv0.x, uv0.y);
+    vec4 color = texture(uTexture, uv);
+    return color; 
+  } 
+}%

@@ -1,0 +1,375 @@
+// Floyd流体系统Effect文件
+CCEffect %{
+  techniques:
+  - passes:
+    # Pass 0: 平流计算
+    - vert: baseVertex:vert
+      frag: advection:frag
+      properties:
+        uVelocity: { value: white, editor: { visible: false } }
+        uSource: { value: white, editor: { visible: false } }
+        uWind: { value: white, editor: { visible: false } }
+        texelSize: { value: [1.0/512.0, 1.0/512.0], editor: { visible: false } }
+        dt: { value: 0.016, editor: { visible: false } }
+        dissipation: { value: 0.99, editor: { visible: false } }
+    # Pass 1: 旋度计算
+    - vert: baseVertex:vert
+      frag: curl:frag
+      properties:
+        uVelocity: { value: white, editor: { visible: false } }
+        texelSize: { value: [1.0/512.0, 1.0/512.0], editor: { visible: false } }
+    # Pass 2: 涡度计算
+    - vert: baseVertex:vert
+      frag: vorticity:frag
+      properties:
+        uVelocity: { value: white, editor: { visible: false } }
+        uCurl: { value: white, editor: { visible: false } }
+        texelSize: { value: [1.0/512.0, 1.0/512.0], editor: { visible: false } }
+        curl: { value: 20.0, editor: { visible: false } }
+        dt: { value: 0.016, editor: { visible: false } }
+    # Pass 3: 散度计算
+    - vert: baseVertex:vert
+      frag: divergence:frag
+      properties:
+        uVelocity: { value: white, editor: { visible: false } }
+        texelSize: { value: [1.0/512.0, 1.0/512.0], editor: { visible: false } }
+    # Pass 4: 压力求解
+    - vert: baseVertex:vert
+      frag: pressure:frag
+      properties:
+        uDivergence: { value: white, editor: { visible: false } }
+        uPressure: { value: white, editor: { visible: false } }
+        texelSize: { value: [1.0/512.0, 1.0/512.0], editor: { visible: false } }
+    # Pass 5: 速度更新
+    - vert: baseVertex:vert
+      frag: velocityOut:frag
+      properties:
+        uTexture: { value: white, editor: { visible: false } }
+        uPressure: { value: white, editor: { visible: false } }
+        texelSize: { value: [1.0/512.0, 1.0/512.0], editor: { visible: false } }
+    # Pass 6: 清除
+    - vert: baseVertex:vert
+      frag: clear:frag
+      properties:
+        uWind: { value: white, editor: { visible: false } }
+        uTexture: { value: white, editor: { visible: false } }
+        value: { value: 0.0, editor: { visible: false } }
+    # Pass 7: 外部输入
+    - vert: baseVertex:vert
+      frag: splat:frag
+      properties:
+        uTarget: { value: white, editor: { visible: false } }
+        aspectRatio: { value: 1.0, editor: { visible: false } } 
+        point: { value: [0.5, 0.5], editor: { visible: false } } 
+        color: { value: [1.0, 1.0, 1.0, 1.0], editor: { visible: false } }
+        radius: { value: 0.01, editor: { visible: false } }
+    # Pass 8: 显示
+    - vert: baseVertex:vert
+      frag: display:frag
+      properties:
+        uTexture: { value: white, editor: { visible: false } }
+}%
+
+// 基础顶点着色器
+CCProgram baseVertex %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec3 a_position;
+  out vec2 vUv;
+  out vec2 vL;
+  out vec2 vR;
+  out vec2 vT;
+  out vec2 vB;
+  
+  uniform ARGS1 {
+    vec2 texelSize;
+  };
+  
+  vec4 vert() {
+    vUv = a_position.xy * 0.5 + 0.5;
+    vL = vUv - vec2(texelSize.x, 0.0);
+    vR = vUv + vec2(texelSize.x, 0.0);
+    vT = vUv + vec2(0.0, texelSize.y);
+    vB = vUv - vec2(0.0, texelSize.y);
+    vec4 gPosition = vec4(a_position, 1.0);
+    return gPosition;
+  }
+}%
+
+// 平流计算着色器
+CCProgram advection %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uSource;
+  uniform sampler2D uWind;
+
+  uniform ARGS2 {
+    vec2 texelSize;
+    float dt;
+    float dissipation;
+  };
+  
+  vec4 frag() {
+    vec2 coord = vUv - dt * texture(uVelocity, vUv).xy * texelSize;
+    float density = texture(uWind, vUv).w * 1.0;
+    if (density > 0.99) {
+      density = 0.0;
+    }
+    
+    vec4 fragColor = dissipation * (texture(uSource, coord) + vec4(density));
+    fragColor.a = 1.0;
+    return fragColor;
+  }
+}%
+
+// 旋度计算着色器
+CCProgram curl %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  in vec2 vL;
+  in vec2 vR;
+  in vec2 vT;
+  in vec2 vB;
+  uniform sampler2D uVelocity;
+  
+  vec4 frag() {
+    float L = texture(uVelocity, vL).y;
+    float R = texture(uVelocity, vR).y;
+    float T = texture(uVelocity, vT).x;
+    float B = texture(uVelocity, vB).x;
+    
+    float curl = 0.5 * ((R - L) - (T - B));
+    vec4 fragColor = vec4(curl, 0.0, 0.0, 1.0);
+    return fragColor;
+  }
+}%
+
+// 涡度计算着色器
+CCProgram vorticity %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  in vec2 vL;
+  in vec2 vR;
+  in vec2 vT;
+  in vec2 vB;
+  uniform sampler2D uVelocity;
+  uniform sampler2D uCurl;
+
+  
+  uniform ARG4 {
+    vec2 texelSize;
+    float curl;
+    float dt;
+  };
+  
+  vec4 frag() {
+    float L = texture(uCurl, vL).x;
+    float R = texture(uCurl, vR).x;
+    float T = texture(uCurl, vT).x;
+    float B = texture(uCurl, vB).x;
+    float C = texture(uCurl, vUv).x;
+    
+    vec2 force = 0.5 * vec2(abs(T) - abs(B), abs(R) - abs(L));
+    force /= max(length(force), 0.0001);
+    force *= curl * C;
+    
+    vec2 velocity = texture(uVelocity, vUv).xy;
+    velocity += force * dt;
+    
+    vec4 fragColor = vec4(velocity, 0.0, 1.0);
+    return fragColor;
+  }
+}%
+
+// 散度计算着色器
+CCProgram divergence %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  in vec2 vL;
+  in vec2 vR;
+  in vec2 vT;
+  in vec2 vB;
+  uniform sampler2D uVelocity;
+  
+  vec2 sampleVelocity(in vec2 uv) {
+    vec2 multiplier = vec2(1.0, 1.0);
+    if (uv.x < 0.0) {
+      uv.x = 0.0;
+      multiplier.x = -1.0;
+    }
+    if (uv.x > 1.0) {
+      uv.x = 1.0;
+      multiplier.x = -1.0;
+    }
+    if (uv.y < 0.0) {
+      uv.y = 0.0;
+      multiplier.y = -1.0;
+    }
+    if (uv.y > 1.0) {
+      uv.y = 1.0;
+      multiplier.y = -1.0;
+    }
+    return multiplier * texture(uVelocity, uv).xy;
+  }
+  
+  vec4 frag() {
+    float L = sampleVelocity(vL).x;
+    float R = sampleVelocity(vR).x;
+    float T = sampleVelocity(vT).y;
+    float B = sampleVelocity(vB).y;
+    float div = 0.5 * (R - L + T - B);
+    vec4 fragColor = vec4(div, 0.0, 0.0, 1.0);
+    return fragColor;
+  }
+}%
+
+// 压力求解着色器
+CCProgram pressure %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  in vec2 vL;
+  in vec2 vR;
+  in vec2 vT;
+  in vec2 vB;
+  uniform sampler2D uPressure;
+  uniform sampler2D uDivergence;
+  
+  vec2 boundary(in vec2 uv) {
+    uv = min(max(uv, 0.0), 1.0);
+    return uv;
+  }
+  
+  vec4 frag() {
+    float L = texture(uPressure, boundary(vL)).x;
+    float R = texture(uPressure, boundary(vR)).x;
+    float T = texture(uPressure, boundary(vT)).x;
+    float B = texture(uPressure, boundary(vB)).x;
+    float C = texture(uPressure, vUv).x;
+    float divergence = texture(uDivergence, vUv).x;
+    float pressure = (L + R + B + T - divergence) * 0.25;
+    vec4 fragColor = vec4(pressure, 0.0, 0.0, 1.0);
+    return fragColor;
+  }
+}%
+
+// 速度更新着色器
+CCProgram velocityOut %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  in vec2 vL;
+  in vec2 vR;
+  in vec2 vT;
+  in vec2 vB;
+  uniform sampler2D uTexture;
+  uniform sampler2D uPressure;
+  
+  uniform main {
+    vec2 texelSize;
+  };
+  
+  vec4 frag() {
+    float L = texture(uPressure, vL).x;
+    float R = texture(uPressure, vR).x;
+    float T = texture(uPressure, vT).x;
+    float B = texture(uPressure, vB).x;
+    
+    vec2 velocity = texture(uTexture, vUv).xy;
+    vec2 gradient = vec2(R - L, T - B) * 0.5;
+    velocity -= gradient;
+    
+    vec4 fragColor = vec4(velocity, 0.0, 1.0);
+    return fragColor;
+  }
+}%
+
+// 清除着色器
+CCProgram clear %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  uniform sampler2D uWind;
+  uniform sampler2D uTexture;
+
+
+  uniform ARG5 {
+    float value;
+  };
+  
+  vec4 frag() {
+    float density = texture(uWind, vUv).w * 1.0;
+    if (density > 0.99) {
+      density = 0.0;
+    }
+    
+    vec4 fragColor = value * (texture(uTexture, vUv) + vec4(density));
+    fragColor.a = 1.0;
+    return fragColor;
+  }
+}%
+
+// 外部输入着色器
+CCProgram splat %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  uniform sampler2D uTarget;
+
+
+
+  uniform ARG5 {
+    vec2 point;
+    float aspectRatio;
+    float radius;
+    vec4 color;
+  };
+  
+  vec4 frag() {
+    vec2 p = vec2(vUv.x, vUv.y * aspectRatio) - vec2(point.x, point.y * aspectRatio);
+    float l = length(p) / radius;
+    if (l < 1.0) {
+      vec4 target = texture(uTarget, vUv);
+      float splat = exp(-5.0 * l * l);
+      target += color * splat;
+      vec4 fragColor = target;
+      return fragColor;
+    } else {
+      vec4 fragColor = texture(uTarget, vUv);
+      return fragColor;
+    }
+  }
+}%
+
+// 显示着色器
+CCProgram display %{
+  precision highp float;
+  precision mediump sampler2D;
+  #define GLSLIFY 1
+  in vec2 vUv;
+  uniform sampler2D uTexture;
+  
+  vec4 frag() {
+    vec3 color = texture(uTexture, vec2(vUv.x, 1.0 - vUv.y)).rgb * 0.1;
+    color = min(color, 0.9);
+    color = vec3(1.0) - color; 
+    color *= vec3(0.95, 0.9, 0.9);
+    
+    vec4 fragColor = vec4(color, 1.0);
+    return fragColor;
+  }
+}%

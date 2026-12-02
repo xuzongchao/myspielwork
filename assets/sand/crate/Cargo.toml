@@ -1,0 +1,50 @@
+[package]
+name = "sandtable"
+version = "0.1.0"
+authors = ["maxbittker"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["console_error_panic_hook"]
+
+[dependencies]
+cfg-if = "0.1.7"
+# wasm-bindgen = "0.2.92"
+wasm-bindgen = "0.2.76"
+js-sys = "0.3.19"
+rand = "0.8.3"
+rand_xoshiro = "0.6.0"
+# Ed25519 验签；关闭默认 features，不引入 rand，避免 rand 0.7/getrandom 在 wasm 上的兼容问题
+ed25519-dalek = { version = "2.1", default-features = false }
+
+# The `console_error_panic_hook` crate provides better debugging of panics by
+# logging them with `console.error`. This is great for development, but requires
+# all the `std::fmt` and `std::panicking` infrastructure, so isn't great for
+# code size when deploying.
+console_error_panic_hook = { version = "0.1.6", optional = true }
+
+[dev-dependencies]
+wasm-bindgen-test = "0.2"
+
+[profile.release]
+# Tell `rustc` to optimize for small code size.
+opt-level = 'z'
+lto = true
+
+[package.metadata.wasm-pack.profile.release]
+#wasm-opt = ['-O4']
+#wasm-opt = false
+
+[dependencies.web-sys]
+version = "0.3.69"
+features = [
+    "console",
+]
+
+[dependencies.getrandom]
+version = "0.2"
+features = [
+    "js",
+]

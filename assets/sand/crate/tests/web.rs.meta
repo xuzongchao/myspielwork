@@ -1,0 +1,12 @@
+{
+  "ver": "1.0.0",
+  "importer": "*",
+  "imported": true,
+  "uuid": "52404f96-72d2-49c6-855c-39ed210a1323",
+  "files": [
+    ".json",
+    ".rs"
+  ],
+  "subMetas": {},
+  "userData": {}
+}
